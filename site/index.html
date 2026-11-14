@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>
+  // Relative asset paths need a trailing slash: /kanjigenerator -> /kanjigenerator/
+  (function () {
+    var p = location.pathname;
+    if (!/\/$/.test(p) && !/\.[a-z0-9]+$/i.test(p)) location.replace(p + "/" + location.search + location.hash);
+  })();
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kanji Generator</title>
+<meta name="description" content="Turn English words and names into Japanese characters, drawn stroke by stroke from KanjiVG data. Export SVG or print-size PNG.">
+<meta name="theme-color" content="#f4efe6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141311" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/style.css">
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<header class="masthead">
+  <div class="brand">
+    <span class="seal" aria-hidden="true">字</span>
+    <div>
+      <h1>Kanji Generator</h1>
+      <p class="tag">English words &amp; names in Japanese, drawn stroke by stroke</p>
+    </div>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="panel controls" aria-label="Input">
+    <form id="form" class="search" autocomplete="off">
+      <div class="seg" role="radiogroup" aria-label="Mode">
+        <button type="button" role="radio" data-mode="word" aria-checked="true">Word</button>
+        <button type="button" role="radio" data-mode="name" aria-checked="false">Name</button>
+      </div>
+      <label class="sr-only" for="q">English word or name</label>
+      <div class="inputrow">
+        <input id="q" name="q" type="text" placeholder="fire, dragon, peace…" spellcheck="false" autocapitalize="off" enterkeyhint="go">
+        <button class="btn primary" type="submit">Convert</button>
+      </div>
+    </form>
+
+    <div id="wordPanel">
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+      <ol id="results" class="results"></ol>
+    </div>
+
+    <div id="namePanel" hidden>
+      <p class="note">
+        Foreign names are normally written in <strong>katakana</strong>, spelled by how they sound.
+        Kanji “translations” of English names aren’t standard in Japanese. They’re sometimes made
+        for fun (ateji), but a Japanese reader would see katakana as the name.
+      </p>
+      <div id="nameResult" hidden>
+        <label class="field">
+          <span>Katakana <small>(edit if the sound is off)</small></span>
+          <input id="kana" type="text" lang="ja" spellcheck="false">
+        </label>
+        <p class="romaji"><span id="romaji"></span></p>
+        <ul id="nameSources" class="sources"></ul>
+        <p id="kanaWarn" class="warn" hidden></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel stagewrap" aria-label="Rendered characters">
+    <div id="stage" class="stage" aria-live="polite">
+      <div class="empty">Type a word or a name to begin.</div>
+    </div>
+    <div class="caption" id="caption"></div>
+
+    <div class="toolbar">
+      <fieldset class="group">
+        <legend>Layout</legend>
+        <div class="seg small" role="radiogroup" aria-label="Layout">
+          <button type="button" role="radio" data-layout="h" aria-checked="true" title="Horizontal">横 Horizontal</button>
+          <button type="button" role="radio" data-layout="v" aria-checked="false" title="Vertical">縦 Vertical</button>
+        </div>
+      </fieldset>
+
+      <fieldset class="group">
+        <legend>Stroke order</legend>
+        <div class="row">
+          <button type="button" class="btn" id="play">▶ Play</button>
+          <label class="slider"><span>Speed <output id="speedOut">1×</output></span>
+            <input id="speed" type="range" min="0.25" max="4" step="0.25" value="1"></label>
+        </div>
+      </fieldset>
+
+      <fieldset class="group">
+        <legend>Style</legend>
+        <div class="row wrap">
+          <label class="swatch"><input id="color" type="color" value="#1d1b19"><span>Ink</span></label>
+          <label class="swatch"><input id="bg" type="color" value="#fbf8f2"><span>Paper</span></label>
+          <label class="check"><input id="transparent" type="checkbox"><span>Transparent</span></label>
+          <label class="check"><input id="brush" type="checkbox"><span>Brush taper</span></label>
+          <label class="slider"><span>Width <output id="widthOut">3</output></span>
+            <input id="width" type="range" min="1" max="10" step="0.5" value="3"></label>
+        </div>
+      </fieldset>
+
+      <fieldset class="group">
+        <legend>Export</legend>
+        <div class="row wrap">
+          <button type="button" class="btn" id="dlSvg">SVG</button>
+          <label class="check"><input id="svgAnim" type="checkbox"><span>animated</span></label>
+          <span class="divider" aria-hidden="true"></span>
+          <label class="sr-only" for="pngSize">PNG size</label>
+          <select id="pngSize">
+            <option value="512">512 px</option>
+            <option value="1024">1024 px</option>
+            <option value="2048" selected>2048 px</option>
+            <option value="4096">4096 px</option>
+            <option value="8192">8192 px (print)</option>
+          </select>
+          <button type="button" class="btn" id="dlPng">PNG</button>
+        </div>
+      </fieldset>
+    </div>
+  </section>
+</main>
+
+<footer class="credits">
+  <p>
+    Stroke data from <a href="http://kanjivg.tagaini.net" rel="noopener">KanjiVG</a>,
+    copyright © Ulrich Apel and contributors, licensed under
+    <a href="https://creativecommons.org/licenses/by-sa/3.0/" rel="noopener">Creative Commons Attribution-Share Alike 3.0</a>.
+    Images made here are derivative works under the same licence.
+  </p>
+  <p>
+    This site uses the <a href="https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project" rel="noopener">JMdict</a>
+    and <a href="https://www.edrdg.org/wiki/index.php/KANJIDIC_Project" rel="noopener">KANJIDIC2</a> dictionary files.
+    These files are the property of the <a href="https://www.edrdg.org/" rel="noopener">Electronic Dictionary Research and Development Group</a>,
+    and are used in conformance with the Group's <a href="https://www.edrdg.org/edrdg/licence.html" rel="noopener">licence</a>
+    (<a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="noopener">CC BY-SA 4.0</a>).
+  </p>
+  <p>
+    Name pronunciations from the <a href="https://github.com/cmusphinx/cmudict" rel="noopener">CMU Pronouncing Dictionary</a>,
+    copyright © 1993–2015 Carnegie Mellon University, used under its <a href="https://github.com/cmusphinx/cmudict/blob/master/LICENSE" rel="noopener">BSD-style licence</a>.
+    <span id="dataVersion"></span>
+  </p>
+</footer>
+</body>
+</html>

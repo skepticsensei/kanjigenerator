@@ -1,0 +1,76 @@
+name: Build data & deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 6 1 * *"          # monthly: 06:17 UTC on the 1st
+  workflow_dispatch:
+    inputs:
+      kanjivg:
+        description: "KanjiVG release tag (e.g. r20250816) or 'latest' for newest stable"
+        required: false
+        default: latest
+
+permissions:
+  contents: write                 # commit refreshed data
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  rebuild-data:
+    # Only the monthly schedule and manual runs re-download and rebuild the data.
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build data
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 build/build_data.py --kanjivg "${{ github.event.inputs.kanjivg || 'latest' }}"
+      - name: Test name conversion against new data
+        run: node tests/names.test.mjs
+      - name: Check file sizes (GitHub limit)
+        run: |
+          big=$(find site -type f -size +45M)
+          if [ -n "$big" ]; then echo "Files over 45 MB: $big"; exit 1; fi
+      - name: Commit if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add site/data
+          if git diff --cached --quiet; then
+            echo "Data unchanged."
+          else
+            git commit -m "Rebuild data ($(jq -r .kanjivg site/data/manifest.json), $(date -u +%Y-%m-%d))"
+            git push
+          fi
+
+  deploy:
+    needs: rebuild-data
+    # Runs on every push, and after a data rebuild (skipped or successful).
+    if: always() && (needs.rebuild-data.result == 'success' || needs.rebuild-data.result == 'skipped')
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main               # pick up the data commit from rebuild-data
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

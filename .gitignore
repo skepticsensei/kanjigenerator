@@ -1,0 +1,7 @@
+# Raw downloaded source data (KanjiVG zip, JMdict, KANJIDIC2, CMUdict) - rebuilt by build/build_data.py
+/raw/
+*.part
+node_modules/
+__pycache__/
+.DS_Store
+.wrangler/

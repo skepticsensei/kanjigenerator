@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kanji Generator</title>
+<meta name="robots" content="noindex">
+<script>
+  // GitHub Pages serves this for any unknown path. Send the visitor back to the app,
+  // turning path-style deep links into hash state:
+  //   /kanjigenerator/word/fire    -> /kanjigenerator/#mode=word&q=fire
+  //   /kanjigenerator/name/Nathan  -> /kanjigenerator/#mode=name&q=Nathan
+  //   /kanjigenerator/anything     -> /kanjigenerator/
+  (function () {
+    var segs = location.pathname.split("/").filter(Boolean);
+    var i = segs.indexOf("kanjigenerator");
+    var base = i >= 0 ? "/" + segs.slice(0, i + 1).join("/") + "/" : "/";
+    var rest = i >= 0 ? segs.slice(i + 1) : segs;
+    var hash = location.hash;
+    if (rest.length >= 2 && (rest[0] === "word" || rest[0] === "name")) {
+      var q = rest.slice(1).map(function (s) { try { return decodeURIComponent(s); } catch (e) { return s; } }).join(" ");
+      hash = "#mode=" + rest[0] + "&q=" + encodeURIComponent(q);
+    }
+    location.replace(base + location.search + hash);
+  })();
+</script>
+</head>
+<body>
+<p>Redirecting to <a href="/kanjigenerator/">Kanji Generator</a>…</p>
+</body>
+</html>
