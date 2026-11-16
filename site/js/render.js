@@ -6,6 +6,11 @@ const PAD = 8;
 const BASE_SPEED = 110;           // glyph units per second at 1x
 const SMALL_KANA = new Set([..."ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶ"]);
 const SVGNS = "http://www.w3.org/2000/svg";
+const FONT_SCALE = `scale(${CELL / 1000})`;   // font outlines are in a 1000-unit em box
+
+export const FONT_COMMENT =
+  "<!--\n  Made with Kanji Generator - https://nathanhimes.com/kanjigenerator/\n" +
+  "  Glyph outlines from Noto Sans JP / Noto Serif JP, (c) Adobe, SIL Open Font License 1.1.\n-->\n";
 
 export const ATTRIBUTION_COMMENT =
   "<!--\n  Made with Kanji Generator - https://nathanhimes.com/kanjigenerator/\n" +
@@ -39,17 +44,23 @@ export function pathLength(d) {
 }
 
 // ------------------------------------------------------------ layout
-export function layout(text, glyphs, { vertical = false } = {}) {
+// glyphs: char -> stroke array (KanjiVG) or, with font=true, char -> outline path (1000-unit em)
+export function layout(text, glyphs, { vertical = false, font = false, vert = {} } = {}) {
   const items = [];
   let pos = 0;
   for (const ch of text) {
     if (!ch.trim()) { pos += CELL / 2; continue; }
     const x = vertical ? 0 : pos;
     const y = vertical ? pos : 0;
-    let inner = "";
-    if (vertical && SMALL_KANA.has(ch)) inner = "translate(13,-21)";                    // small kana sit top-right
-    if (vertical && (ch === "ー" || ch === "〜")) inner = `rotate(90 ${CELL / 2} ${CELL / 2})`;
-    items.push({ ch, x, y, inner, strokes: glyphs[ch] || null });
+    if (font) {
+      const outline = (vertical && vert[ch]) || glyphs[ch] || null;
+      items.push({ ch, x, y, inner: FONT_SCALE, outline, strokes: null });
+    } else {
+      let inner = "";
+      if (vertical && SMALL_KANA.has(ch)) inner = "translate(13,-21)";                  // small kana sit top-right
+      if (vertical && (ch === "ー" || ch === "〜")) inner = `rotate(90 ${CELL / 2} ${CELL / 2})`;
+      items.push({ ch, x, y, inner, strokes: glyphs[ch] || null });
+    }
     pos += CELL;
   }
   const len = Math.max(pos, CELL);
@@ -57,7 +68,8 @@ export function layout(text, glyphs, { vertical = false } = {}) {
     items,
     width: (vertical ? CELL : len) + PAD * 2,
     height: (vertical ? len : CELL) + PAD * 2,
-    missing: items.filter((i) => !i.strokes).map((i) => i.ch),
+    font,
+    missing: items.filter((i) => !i.strokes && !i.outline).map((i) => i.ch),
   };
 }
 
@@ -68,7 +80,7 @@ function brushWidth(t, W) {
 }
 const f1 = (n) => Math.round(n * 10) / 10;
 
-export function brushOutline(d, W) {
+export function brushOutline(d, W, uniform = false) {
   const p = measurePath();
   p.setAttribute("d", d);
   const L = p.getTotalLength();
@@ -81,11 +93,11 @@ export function brushOutline(d, W) {
     let tx = b.x - a.x, ty = b.y - a.y;
     const m = Math.hypot(tx, ty) || 1;
     tx /= m; ty /= m;
-    const w = brushWidth(i / n, W) / 2;
+    const w = (uniform ? W : brushWidth(i / n, W)) / 2;
     left.push([pts[i].x - ty * w, pts[i].y + tx * w]);
     right.push([pts[i].x + ty * w, pts[i].y - tx * w]);
   }
-  const rEnd = f1(brushWidth(1, W) / 2), rStart = f1(brushWidth(0, W) / 2);
+  const rEnd = f1((uniform ? W : brushWidth(1, W)) / 2), rStart = f1((uniform ? W : brushWidth(0, W)) / 2);
   const P = (q) => `${f1(q[0])},${f1(q[1])}`;
   let s = `M${P(left[0])}`;
   for (let i = 1; i <= n; i++) s += `L${P(left[i])}`;
@@ -123,7 +135,7 @@ const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">"
 export function buildSVG(lay, style, opts = {}) {
   const { animate = false, speed = 1, placeholders = false, idPrefix = "kg", forExport = false } = opts;
   const W = style.width;
-  const T = animate ? timings(lay, speed) : null;
+  const T = animate && !lay.font ? timings(lay, speed) : null;
   const parts = [];
   let defs = "";
   const anim = (row, si) => animate
@@ -133,6 +145,10 @@ export function buildSVG(lay, style, opts = {}) {
   let gi = 0;
   lay.items.forEach((it, ci) => {
     const tr = `translate(${it.x + PAD},${it.y + PAD})` + (it.inner ? ` ${it.inner}` : "");
+    if (it.outline) {
+      parts.push(`<path transform="translate(${it.x + PAD},${it.y + PAD}) ${it.inner}" d="${it.outline}"/>`);
+      return;
+    }
     if (!it.strokes) {
       if (placeholders) {
         parts.push(`<g transform="${tr}" class="kg-missing"><rect x="8" y="8" width="93" height="93" rx="6" fill="none" stroke="currentColor" stroke-dasharray="4 4" opacity=".35"/>` +
@@ -160,19 +176,104 @@ export function buildSVG(lay, style, opts = {}) {
     parts.push(`<g transform="${tr}">${g}</g>`);
   });
 
-  const paint = style.brush
+  const paint = style.brush || lay.font
     ? `fill="${style.color}" stroke="none"`
     : `fill="none" stroke="${style.color}" stroke-width="${W}" stroke-linecap="round" stroke-linejoin="round"`;
-  const css = animate
+  const css = T
     ? `<style>@keyframes kg-draw{0%{stroke-dashoffset:1;opacity:0}1%{opacity:1}100%{stroke-dashoffset:0;opacity:1}}` +
       `.kg-s{stroke-dasharray:1 1;stroke-dashoffset:1;animation-name:kg-draw;animation-timing-function:ease-in-out;animation-fill-mode:both}</style>`
     : "";
   const bg = style.background ? `<rect width="100%" height="100%" fill="${style.background}"/>` : "";
   const size = forExport ? ` width="${lay.width}" height="${lay.height}"` : "";
-  return (forExport ? `<?xml version="1.0" encoding="UTF-8"?>\n${ATTRIBUTION_COMMENT}` : "") +
+  return (forExport ? `<?xml version="1.0" encoding="UTF-8"?>\n${lay.font ? "" : ATTRIBUTION_COMMENT}` : "") +
+    (forExport && lay.font ? FONT_COMMENT : "") +
     `<svg xmlns="${SVGNS}" viewBox="0 0 ${lay.width} ${lay.height}"${size} role="img">` +
     css + (defs ? `<defs>${defs}</defs>` : "") + bg +
     `<g ${paint}>${parts.join("")}</g></svg>`;
+}
+
+// ------------------------------------------------------------ laser-ready SVG
+// Affine matrices [a, b, c, d, e, f]: x' = a x + c y + e, y' = b x + d y + f
+const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3],
+  m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+function parseTransform(t) {
+  let m = [1, 0, 0, 1, 0, 0];
+  for (const [, fn, args] of t.matchAll(/(\w+)\(([^)]*)\)/g)) {
+    const a = args.split(/[\s,]+/).filter(Boolean).map(Number);
+    if (fn === "translate") m = mul(m, [1, 0, 0, 1, a[0], a[1] || 0]);
+    else if (fn === "scale") m = mul(m, [a[0], 0, 0, a[1] ?? a[0], 0, 0]);
+    else if (fn === "rotate") {
+      const r = (a[0] * Math.PI) / 180, cos = Math.cos(r), sin = Math.sin(r), cx = a[1] || 0, cy = a[2] || 0;
+      m = mul(m, [1, 0, 0, 1, cx, cy]);
+      m = mul(m, [cos, sin, -sin, cos, 0, 0]);
+      m = mul(m, [1, 0, 0, 1, -cx, -cy]);
+    }
+  }
+  return m;
+}
+
+// Apply a uniform-scale/rotate/translate matrix to an absolute path (M L H V C S Q T A Z).
+// Output contains only M L C S Q T A Z, so every coordinate is explicit.
+function transformPath(d, m, digits = 3) {
+  const tok = d.match(/[A-Za-z]|-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/g) || [];
+  const scale = Math.hypot(m[0], m[1]);
+  const fmt = (v) => { const r = +v.toFixed(digits); return Object.is(r, -0) ? "0" : String(r); };
+  const pt = (x, y) => `${fmt(m[0] * x + m[2] * y + m[4])},${fmt(m[1] * x + m[3] * y + m[5])}`;
+  let out = "", i = 0, cmd = "", cx = 0, cy = 0, sx = 0, sy = 0;
+  const num = () => parseFloat(tok[i++]);
+  while (i < tok.length) {
+    if (/[A-Za-z]/.test(tok[i])) cmd = tok[i++];
+    if (cmd !== cmd.toUpperCase()) throw new Error("relative path commands not supported: " + cmd);
+    switch (cmd) {
+      case "M": cx = num(); cy = num(); sx = cx; sy = cy; out += "M" + pt(cx, cy); cmd = "L"; break;
+      case "L": cx = num(); cy = num(); out += "L" + pt(cx, cy); break;
+      case "H": cx = num(); out += "L" + pt(cx, cy); break;
+      case "V": cy = num(); out += "L" + pt(cx, cy); break;
+      case "C": { const a = [num(), num(), num(), num(), num(), num()]; cx = a[4]; cy = a[5];
+        out += "C" + pt(a[0], a[1]) + " " + pt(a[2], a[3]) + " " + pt(a[4], a[5]); break; }
+      case "S": case "Q": { const a = [num(), num(), num(), num()]; cx = a[2]; cy = a[3];
+        out += cmd + pt(a[0], a[1]) + " " + pt(a[2], a[3]); break; }
+      case "T": cx = num(); cy = num(); out += "T" + pt(cx, cy); break;
+      case "A": { const rx = num(), ry = num(), rot = num(), la = num(), sw = num(); cx = num(); cy = num();
+        out += `A${fmt(rx * scale)},${fmt(ry * scale)} ${fmt(rot)} ${la} ${sw} ${pt(cx, cy)}`; break; }
+      case "Z": out += "Z"; cx = sx; cy = sy; break;
+      default: throw new Error("unsupported path command " + cmd);
+    }
+  }
+  return out;
+}
+
+/**
+ * Clean SVG for laser engravers / cutters: one closed, filled <path> per character,
+ * no strokes, CSS, masks, transforms or background; coordinates in millimetres.
+ * opts: { sizeMM, dimension: "height"|"width", marginMM, mode: "fill"|"outline",
+ *         strokeWidth, brush }  (strokeWidth/brush only apply to the KanjiVG style)
+ */
+export function buildLaserSVG(lay, opts) {
+  const { sizeMM = 50, dimension = "height", marginMM = 0, mode = "fill", strokeWidth = 3, brush = false } = opts;
+  const chars = [];
+  for (const it of lay.items) {
+    let local = [];
+    if (it.outline) local = [it.outline];
+    else if (it.strokes) local = it.strokes.map((d) => brushOutline(d, brush ? strokeWidth * 2.3 : strokeWidth, !brush));
+    if (!local.length) continue;
+    const m = parseTransform(`translate(${it.x},${it.y}) ${it.inner || ""}`);
+    chars.push({ ch: it.ch, d: local.map((d) => transformPath(d, m, 4)).join("") });
+  }
+  if (!chars.length) return null;
+  // exact bounding box of the artwork via the browser's geometry engine
+  const p = measurePath();
+  p.setAttribute("d", chars.map((c) => c.d).join(""));
+  const bb = p.getBBox();
+  const s = sizeMM / (dimension === "width" ? bb.width : bb.height);
+  const fit = [s, 0, 0, s, marginMM - bb.x * s, marginMM - bb.y * s];
+  const W = +(bb.width * s + 2 * marginMM).toFixed(3), H = +(bb.height * s + 2 * marginMM).toFixed(3);
+  const paint = mode === "outline"
+    ? 'fill="none" stroke="#000000" stroke-width="0.1"'
+    : 'fill="#000000" fill-rule="nonzero" stroke="none"';
+  const paths = chars.map((c, i) => `  <path id="char-${i + 1}" ${paint} d="${transformPath(c.d, fit, 3)}"/>`).join("\n");
+  return `<?xml version="1.0" encoding="UTF-8"?>\n` + (lay.font ? FONT_COMMENT : ATTRIBUTION_COMMENT) +
+    `<svg xmlns="${SVGNS}" version="1.1" width="${W}mm" height="${H}mm" viewBox="0 0 ${W} ${H}">\n${paths}\n</svg>\n`;
 }
 
 // ------------------------------------------------------------ export

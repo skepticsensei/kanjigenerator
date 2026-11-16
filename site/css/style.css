@@ -157,6 +157,16 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .swatch input::-webkit-color-swatch { border: 0; border-radius: 5px; }
 .divider { width: 1px; align-self: stretch; background: var(--line); }
 
+select.wide { width: 100%; }
+.hint { font-size: .78rem; color: var(--muted); margin: .5rem 0 0; font-weight: 400; text-transform: none; letter-spacing: 0; }
+legend .hint { margin: 0 0 0 .3rem; }
+.num { display: inline-flex; align-items: center; gap: .4rem; font-size: .88rem; }
+.num span { color: var(--muted); }
+.num input { width: 5rem; font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: .35rem .5rem; min-height: 2.2rem; }
+.group.laser { grid-column: 1 / -1; border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+fieldset:disabled { opacity: .45; }
+.is-font .strokeOnly, .is-font #strokeGroup { display: none !important; }
+
 /* ---------- footer */
 .credits { padding: 1rem clamp(16px, 3vw, 3rem) 1.6rem; color: var(--muted); font-size: .78rem; line-height: 1.55; max-width: 70rem; }
 .credits p { margin: .3rem 0; }

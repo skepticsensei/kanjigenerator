@@ -8,6 +8,8 @@ static Kanji Generator page.  Standard library only (Python 3.9+).
     python3 build/build_data.py --refresh          # re-download everything
 
 Raw downloads go to ./raw (git-ignored).  Output goes to ./site/data.
+
+Font outlines need fontTools:  pip install -r build/requirements.txt
 """
 import argparse
 import gzip
@@ -42,12 +44,27 @@ meanings/ JMdict and KANJIDIC2. These files are the property of the Electronic D
           https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project
           https://www.edrdg.org/wiki/index.php/KANJIDIC_Project
 
+fonts/    Glyph outlines from Noto Sans JP and Noto Serif JP (https://github.com/notofonts/noto-cjk),
+          (c) 2014-2024 Adobe (http://www.adobe.com/), SIL Open Font License 1.1 (fonts/OFL.txt).
+
 cmudict/  CMU Pronouncing Dictionary, Copyright (C) 1993-2015 Carnegie Mellon University.
           BSD-style licence, reproduced in cmudict/LICENSE.txt.
 
 These derived files are distributed under the same licences as their sources.
 """
 UA = {"User-Agent": "kanjigenerator-build/1.0"}
+
+NOTO_BASE = "https://github.com/notofonts/noto-cjk/raw/main/"
+# style id -> (path in noto-cjk repo, display name). SIL Open Font License 1.1.
+FONTS = {
+    "gothic":      ("Sans/SubsetOTF/JP/NotoSansJP-Regular.otf", "Noto Sans JP Regular"),
+    "gothic-bold": ("Sans/SubsetOTF/JP/NotoSansJP-Bold.otf", "Noto Sans JP Bold"),
+    "mincho":      ("Serif/SubsetOTF/JP/NotoSerifJP-Regular.otf", "Noto Serif JP Regular"),
+    "mincho-bold": ("Serif/SubsetOTF/JP/NotoSerifJP-Bold.otf", "Noto Serif JP Bold"),
+}
+FONT_LICENSE_URL = NOTO_BASE + "Sans/LICENSE"
+# Characters whose vertical-writing form differs in a way that matters for layout.
+VERT_CHARS = set("ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶー〜～、。")
 
 KANJI_SHARDS = 32          # kanji glyphs are split into this many files
 MAX_PER_KEY = 8            # candidates kept per English keyword
@@ -133,6 +150,49 @@ def build_glyphs(zip_path):
 
 def shard_of(ch):
     return ord(ch) % KANJI_SHARDS
+
+
+# ----------------------------------------------------------------- font outlines
+def build_font_outlines(otf_path, chars):
+    """char -> filled outline path in a 1000-unit em box, y pointing down (top of em = 0)."""
+    from fontTools.ttLib import TTFont
+    from fontTools.pens.svgPathPen import SVGPathPen
+    from fontTools.pens.transformPen import TransformPen
+
+    font = TTFont(otf_path)
+    upm = font["head"].unitsPerEm
+    asc = font["OS/2"].sTypoAscender
+    scale = 1000 / upm
+    cmap = font.getBestCmap()
+    gs = font.getGlyphSet()
+
+    def outline(gname):
+        pen = SVGPathPen(gs, ntos=lambda v: str(round(v)))
+        gs[gname].draw(TransformPen(pen, (scale, 0, 0, -scale, 0, asc * scale)))
+        return pen.getCommands()
+
+    vert_map = {}
+    gsub = font["GSUB"].table if "GSUB" in font else None
+    if gsub:
+        for fr in gsub.FeatureList.FeatureRecord:
+            if fr.FeatureTag != "vert":
+                continue
+            for li in fr.Feature.LookupListIndex:
+                for st in gsub.LookupList.Lookup[li].SubTable:
+                    st = getattr(st, "ExtSubTable", st)
+                    vert_map.update(getattr(st, "mapping", {}) or {})
+
+    glyphs, vert = {}, {}
+    for c in chars:
+        g = cmap.get(ord(c))
+        if not g:
+            continue
+        d = outline(g)
+        if d:
+            glyphs[c] = d
+        if c in VERT_CHARS and g in vert_map:
+            vert[c] = outline(vert_map[g])
+    return glyphs, vert
 
 
 # ----------------------------------------------------------------- text helpers
@@ -394,6 +454,14 @@ def main():
     kd = fetch(KANJIDIC_URL, os.path.join(RAW, "kanjidic2.xml.gz"), args.refresh)
     cmu = fetch(CMUDICT_URL, os.path.join(RAW, "cmudict.dict"), args.refresh)
     cmu_lic = fetch(CMUDICT_LICENSE_URL, os.path.join(RAW, "cmudict-LICENSE"), args.refresh)
+    os.makedirs(os.path.join(RAW, "fonts"), exist_ok=True)
+    font_files = {k: fetch(NOTO_BASE + p, os.path.join(RAW, "fonts", os.path.basename(p)), args.refresh)
+                  for k, (p, _) in FONTS.items()}
+    font_lic = fetch(FONT_LICENSE_URL, os.path.join(RAW, "fonts", "OFL.txt"), args.refresh)
+    try:
+        import fontTools  # noqa: F401
+    except ImportError:
+        sys.exit("fontTools is required for font outlines: pip install -r build/requirements.txt")
 
     if os.path.isdir(OUT):
         shutil.rmtree(OUT)
@@ -409,6 +477,22 @@ def main():
             kshards.setdefault(shard_of(c), {})[c] = d
     for i in range(KANJI_SHARDS):
         sizes[f"glyphs/k{i:02d}.json"] = write_json(f"glyphs/k{i:02d}.json", kshards.get(i, {}))
+
+    print("Extracting font outlines ...")
+    font_counts = {}
+    for style, otf in font_files.items():
+        outlines, vert = build_font_outlines(otf, glyphs.keys())
+        font_counts[style] = len(outlines)
+        sizes[f"fonts/{style}/kana.json"] = write_json(f"fonts/{style}/kana.json",
+                                                       {c: d for c, d in outlines.items() if is_kana(ord(c))})
+        sizes[f"fonts/{style}/vert.json"] = write_json(f"fonts/{style}/vert.json", vert)
+        fsh = {}
+        for c, d in outlines.items():
+            if not is_kana(ord(c)):
+                fsh.setdefault(shard_of(c), {})[c] = d
+        for i in range(KANJI_SHARDS):
+            sizes[f"fonts/{style}/k{i:02d}.json"] = write_json(f"fonts/{style}/k{i:02d}.json", fsh.get(i, {}))
+    shutil.copy(font_lic, os.path.join(OUT, "fonts", "OFL.txt"))
 
     print("Parsing JMdict_e + KANJIDIC2 ...")
     mshards, n_entries, n_kanji, n_keys = build_meanings(jm, kd, glyphs)
@@ -431,6 +515,7 @@ def main():
         "jmdictEntries": n_entries,
         "kanjidicChars": n_kanji,
         "cmudictWords": sum(len(v) for v in cshards.values()),
+        "fonts": {k: {"name": FONTS[k][1], "glyphs": font_counts[k]} for k in FONTS},
     }
     write_json("manifest.json", manifest)
     with open(os.path.join(OUT, "LICENSES.txt"), "w", encoding="utf-8") as f:

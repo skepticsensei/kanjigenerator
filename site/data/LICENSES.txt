@@ -11,6 +11,9 @@ meanings/ JMdict and KANJIDIC2. These files are the property of the Electronic D
           https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project
           https://www.edrdg.org/wiki/index.php/KANJIDIC_Project
 
+fonts/    Glyph outlines from Noto Sans JP and Noto Serif JP (https://github.com/notofonts/noto-cjk),
+          (c) 2014-2024 Adobe (http://www.adobe.com/), SIL Open Font License 1.1 (fonts/OFL.txt).
+
 cmudict/  CMU Pronouncing Dictionary, Copyright (C) 1993-2015 Carnegie Mellon University.
           BSD-style licence, reproduced in cmudict/LICENSE.txt.
 

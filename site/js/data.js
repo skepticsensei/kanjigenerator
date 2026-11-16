@@ -33,6 +33,24 @@ export async function loadGlyphs(text) {
   return out;
 }
 
+// Font outlines (Noto Sans/Serif JP): char -> filled path in a 1000-unit em box.
+// Returns { glyphs, vert } where vert holds vertical-writing alternates (small kana, ー).
+export async function loadFontGlyphs(text, style) {
+  const m = await manifest();
+  const chars = [...new Set([...text])].filter((c) => c.trim());
+  const files = new Set([`data/fonts/${style}/vert.json`]);
+  for (const c of chars) {
+    const cp = c.codePointAt(0);
+    files.add(isKana(cp) ? `data/fonts/${style}/kana.json` : `data/fonts/${style}/k${String(cp % m.kanjiShards).padStart(2, "0")}.json`);
+  }
+  const list = [...files];
+  const maps = await Promise.all(list.map(getJSON));
+  const vert = maps[0];
+  const glyphs = {};
+  for (const c of chars) for (const mp of maps.slice(1)) if (mp[c]) { glyphs[c] = mp[c]; break; }
+  return { glyphs, vert };
+}
+
 // ------------------------------------------------------------ meanings
 export function normalizeKey(q) {
   return q.toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, " ").trim()

@@ -1,6 +1,6 @@
-import { lookupWord, loadGlyphs, cmuLookup, manifest } from "./data.js";
+import { lookupWord, loadGlyphs, loadFontGlyphs, cmuLookup, manifest } from "./data.js";
 import { nameToKatakana, toRomaji } from "./kana.js";
-import { layout, buildSVG, timings, download, svgBlob, pngBlob } from "./render.js";
+import { layout, buildSVG, buildLaserSVG, timings, download, svgBlob, pngBlob } from "./render.js";
 
 const $ = (id) => document.getElementById(id);
 const el = {
@@ -11,7 +11,11 @@ const el = {
   color: $("color"), bg: $("bg"), transparent: $("transparent"), brush: $("brush"),
   width: $("width"), widthOut: $("widthOut"), dlSvg: $("dlSvg"), svgAnim: $("svgAnim"),
   pngSize: $("pngSize"), dlPng: $("dlPng"),
+  font: $("font"), strokeGroup: $("strokeGroup"), toolbar: document.querySelector(".toolbar"),
+  laserSize: $("laserSize"), laserDim: $("laserDim"), laserMode: $("laserMode"), dlLaser: $("dlLaser"), laserInfo: $("laserInfo"),
 };
+const DEFAULT_FONT = "gothic-bold";
+const isFont = () => el.font.value !== "kanjivg";
 
 const state = {
   mode: "word",
@@ -20,7 +24,7 @@ const state = {
   selected: null,          // { text, reading, romaji, gloss }
   vertical: false,
   playing: false,
-  glyphs: {},
+  lay: null,
 };
 let renderToken = 0;
 let playTimer = 0;
@@ -41,7 +45,7 @@ function setRadio(attr, value) {
 // ------------------------------------------------------------ URL state (hash keeps deep links 404-safe)
 function readHash() {
   const p = new URLSearchParams(location.hash.slice(1) || location.search.slice(1));
-  return { mode: p.get("mode") === "name" ? "name" : "word", q: p.get("q") || "", pick: p.get("pick") || "", kana: p.get("kana") || "", v: p.get("v") === "1" };
+  return { mode: p.get("mode") === "name" ? "name" : "word", q: p.get("q") || "", pick: p.get("pick") || "", kana: p.get("kana") || "", v: p.get("v") === "1", font: p.get("font") || "" };
 }
 function writeHash() {
   const p = new URLSearchParams();
@@ -50,6 +54,7 @@ function writeHash() {
   if (state.mode === "word" && state.selected) p.set("pick", state.selected.text);
   if (state.mode === "name" && state.kanaEdited && state.selected) p.set("kana", state.selected.text);
   if (state.vertical) p.set("v", "1");
+  if (el.font.value !== DEFAULT_FONT) p.set("font", el.font.value);
   history.replaceState(null, "", "#" + p.toString());
 }
 
@@ -141,11 +146,20 @@ async function render({ autoplay = false, animate = state.playing } = {}) {
   const sel = state.selected;
   const token = ++renderToken;
   if (!sel) { clearStage(); return; }
-  const glyphs = await loadGlyphs(sel.text);
-  if (token !== renderToken) return;                        // a newer render started
-  state.glyphs = glyphs;
-  const lay = layout(sel.text, glyphs, { vertical: state.vertical });
-  if (autoplay) animate = true;
+  const font = isFont();
+  let lay;
+  if (font) {
+    const { glyphs, vert } = await loadFontGlyphs(sel.text, el.font.value);
+    if (token !== renderToken) return;                      // a newer render started
+    lay = layout(sel.text, glyphs, { vertical: state.vertical, font: true, vert });
+    animate = false;
+  } else {
+    const glyphs = await loadGlyphs(sel.text);
+    if (token !== renderToken) return;
+    lay = layout(sel.text, glyphs, { vertical: state.vertical });
+    if (autoplay) animate = true;
+  }
+  state.lay = lay;
   const speed = parseFloat(el.speed.value);
   el.stage.classList.toggle("vertical", state.vertical);
   el.stage.innerHTML = buildSVG(lay, style(), { animate, speed, placeholders: true, idPrefix: "p" + token });
@@ -156,7 +170,7 @@ async function render({ autoplay = false, animate = state.playing } = {}) {
 
   const missing = [...new Set(lay.missing)];
   el.kanaWarn.hidden = !missing.length || state.mode !== "name";
-  if (missing.length) el.kanaWarn.textContent = `No KanjiVG strokes for: ${missing.join(" ")}. Those are skipped in exports.`;
+  if (missing.length) el.kanaWarn.textContent = `No ${font ? "outline in this typeface" : "KanjiVG strokes"} for: ${missing.join(" ")}. Those are skipped in exports.`;
 
   clearTimeout(playTimer);
   state.playing = animate;
@@ -169,8 +183,15 @@ async function render({ autoplay = false, animate = state.playing } = {}) {
 }
 
 function exportLayout() {
-  if (!state.selected) return null;
-  return layout(state.selected.text, state.glyphs, { vertical: state.vertical });
+  return state.selected ? state.lay : null;
+}
+function syncFontUI() {
+  const font = isFont();
+  el.strokeGroup.disabled = !font ? false : true;
+  el.toolbar.classList.toggle("is-font", font);
+  el.laserInfo.textContent = font
+    ? "Solid black closed paths, sized in millimetres, with no strokes, styles or transforms. Opens in LightBurn, xTool Creative Space, Glowforge, Inkscape and Illustrator."
+    : "Hand-drawn strokes are converted to filled outlines, and strokes overlap where they cross. For cut/score lines, a font typeface gives cleaner paths.";
 }
 const fileBase = () => {
   const s = (state.selected?.romaji || "kanji").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w\-]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
@@ -206,6 +227,20 @@ el.results.addEventListener("click", (e) => {
 el.kana.addEventListener("input", () => { state.kanaEdited = true; updateKana(); });
 
 el.play.addEventListener("click", () => render({ animate: true }));
+el.font.addEventListener("change", () => { syncFontUI(); writeHash(); render({ autoplay: !isFont() }); });
+el.dlLaser.addEventListener("click", () => {
+  const lay = exportLayout();
+  if (!lay) return;
+  const size = parseFloat(el.laserSize.value);
+  if (!(size > 0)) { el.laserSize.focus(); return; }
+  const svg = buildLaserSVG(lay, {
+    sizeMM: size, dimension: el.laserDim.value, mode: el.laserMode.value,
+    strokeWidth: parseFloat(el.width.value), brush: el.brush.checked,
+  });
+  if (!svg) return;
+  const style = isFont() ? el.font.value : "strokes";
+  download(svgBlob(svg), `${fileBase()}-${style}-${size}mm-${el.laserDim.value === "width" ? "w" : "h"}${el.laserMode.value === "outline" ? "-outline" : ""}.svg`);
+});
 el.speed.addEventListener("input", () => { el.speedOut.textContent = `${el.speed.value}×`; });
 el.speed.addEventListener("change", () => { if (state.playing) render({ animate: true }); });
 el.width.addEventListener("input", () => { el.widthOut.textContent = el.width.value; render({ animate: false }); });
@@ -236,28 +271,26 @@ el.dlPng.addEventListener("click", async () => {
   }
 });
 
-// ------------------------------------------------------------ boot
-(async function boot() {
+// ------------------------------------------------------------ boot / hash navigation
+async function applyHash() {
   const h = readHash();
   setMode(h.mode, { focus: false });
   state.vertical = h.v;
   setRadio("layout", h.v ? "v" : "h");
+  el.font.value = h.font && [...el.font.options].some((o) => o.value === h.font) ? h.font : DEFAULT_FONT;
+  syncFontUI();
   if (h.q) {
     el.q.value = h.q;
     state.query = h.q;
     if (h.mode === "word") await runWord(h.q, h.pick); else await runName(h.q, h.kana);
   } else {
+    el.q.value = ""; state.query = ""; el.results.innerHTML = ""; el.status.textContent = "";
+    el.nameResult.hidden = true; clearStage();
     el.q.focus();
   }
-  manifest().then((m) => {
-    $("dataVersion").textContent = ` Data: KanjiVG ${m.kanjivg}, built ${m.built}.`;
-  }).catch(() => {});
-})();
-window.addEventListener("hashchange", () => {
-  const h = readHash();
-  if (h.q && (h.q !== state.query || h.mode !== state.mode)) {
-    setMode(h.mode, { focus: false });
-    el.q.value = h.q; state.query = h.q;
-    if (h.mode === "word") runWord(h.q, h.pick); else runName(h.q, h.kana);
-  }
-});
+}
+applyHash();
+manifest().then((m) => {
+  $("dataVersion").textContent = ` Data: KanjiVG ${m.kanjivg}, built ${m.built}.`;
+}).catch(() => {});
+window.addEventListener("hashchange", applyHash);   // writeHash uses replaceState, so this only fires on real navigation

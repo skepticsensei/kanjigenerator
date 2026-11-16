@@ -11,7 +11,7 @@
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kanji Generator</title>
-<meta name="description" content="Turn English words and names into Japanese characters, drawn stroke by stroke from KanjiVG data. Export SVG or print-size PNG.">
+<meta name="description" content="Turn English words and names into Japanese characters. Download laser-ready SVG outlines (Noto Sans/Serif JP) or animated KanjiVG stroke order, plus print-size PNG.">
 <meta name="theme-color" content="#f4efe6" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#141311" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -24,7 +24,7 @@
     <span class="seal" aria-hidden="true">字</span>
     <div>
       <h1>Kanji Generator</h1>
-      <p class="tag">English words &amp; names in Japanese, drawn stroke by stroke</p>
+      <p class="tag">English words &amp; names in Japanese, as clean vector art</p>
     </div>
   </div>
 </header>
@@ -74,6 +74,18 @@
 
     <div class="toolbar">
       <fieldset class="group">
+        <legend>Typeface</legend>
+        <label class="sr-only" for="font">Typeface</label>
+        <select id="font" class="wide">
+          <option value="gothic">Gothic: Noto Sans JP</option>
+          <option value="gothic-bold" selected>Gothic Bold: Noto Sans JP</option>
+          <option value="mincho">Mincho: Noto Serif JP</option>
+          <option value="mincho-bold">Mincho Bold: Noto Serif JP</option>
+          <option value="kanjivg">Hand-drawn strokes: KanjiVG</option>
+        </select>
+      </fieldset>
+
+      <fieldset class="group">
         <legend>Layout</legend>
         <div class="seg small" role="radiogroup" aria-label="Layout">
           <button type="button" role="radio" data-layout="h" aria-checked="true" title="Horizontal">横 Horizontal</button>
@@ -81,8 +93,8 @@
         </div>
       </fieldset>
 
-      <fieldset class="group">
-        <legend>Stroke order</legend>
+      <fieldset class="group" id="strokeGroup">
+        <legend>Stroke order <small class="hint">hand-drawn style</small></legend>
         <div class="row">
           <button type="button" class="btn" id="play">▶ Play</button>
           <label class="slider"><span>Speed <output id="speedOut">1×</output></span>
@@ -96,9 +108,11 @@
           <label class="swatch"><input id="color" type="color" value="#1d1b19"><span>Ink</span></label>
           <label class="swatch"><input id="bg" type="color" value="#fbf8f2"><span>Paper</span></label>
           <label class="check"><input id="transparent" type="checkbox"><span>Transparent</span></label>
-          <label class="check"><input id="brush" type="checkbox"><span>Brush taper</span></label>
-          <label class="slider"><span>Width <output id="widthOut">3</output></span>
-            <input id="width" type="range" min="1" max="10" step="0.5" value="3"></label>
+          <span class="strokeOnly row wrap">
+            <label class="check"><input id="brush" type="checkbox"><span>Brush taper</span></label>
+            <label class="slider"><span>Width <output id="widthOut">3</output></span>
+              <input id="width" type="range" min="1" max="10" step="0.5" value="3"></label>
+          </span>
         </div>
       </fieldset>
 
@@ -106,7 +120,7 @@
         <legend>Export</legend>
         <div class="row wrap">
           <button type="button" class="btn" id="dlSvg">SVG</button>
-          <label class="check"><input id="svgAnim" type="checkbox"><span>animated</span></label>
+          <label class="check strokeOnly"><input id="svgAnim" type="checkbox"><span>animated</span></label>
           <span class="divider" aria-hidden="true"></span>
           <label class="sr-only" for="pngSize">PNG size</label>
           <select id="pngSize">
@@ -118,6 +132,25 @@
           </select>
           <button type="button" class="btn" id="dlPng">PNG</button>
         </div>
+      </fieldset>
+
+      <fieldset class="group laser">
+        <legend>Laser / vector SVG</legend>
+        <div class="row wrap">
+          <label class="num"><span>Size</span>
+            <input id="laserSize" type="number" min="1" max="2000" step="1" value="50" inputmode="decimal"> mm</label>
+          <select id="laserDim" aria-label="Measured side">
+            <option value="height">tall</option>
+            <option value="width">wide</option>
+          </select>
+          <select id="laserMode" aria-label="Laser mode">
+            <option value="fill">Filled (engrave)</option>
+            <option value="outline">Outline only (cut / score)</option>
+          </select>
+          <button type="button" class="btn primary" id="dlLaser">Download laser SVG</button>
+        </div>
+        <p class="hint" id="laserInfo">Solid black closed paths, sized in millimetres, with no strokes, styles or transforms.
+          Opens in LightBurn, xTool Creative Space, Glowforge, Inkscape and Illustrator.</p>
       </fieldset>
     </div>
   </section>
@@ -140,6 +173,8 @@
   <p>
     Name pronunciations from the <a href="https://github.com/cmusphinx/cmudict" rel="noopener">CMU Pronouncing Dictionary</a>,
     copyright © 1993–2015 Carnegie Mellon University, used under its <a href="https://github.com/cmusphinx/cmudict/blob/master/LICENSE" rel="noopener">BSD-style licence</a>.
+    Typefaces: <a href="https://github.com/notofonts/noto-cjk" rel="noopener">Noto Sans JP and Noto Serif JP</a>,
+    © Adobe, <a href="https://openfontlicense.org" rel="noopener">SIL Open Font License 1.1</a>.
     <span id="dataVersion"></span>
   </p>
 </footer>
