@@ -18,7 +18,8 @@ export default {
       method: request.method,
       headers: { "Accept": request.headers.get("Accept") || "*/*" },
       redirect: "manual",
-      cf: { cacheTtl: 600, cacheEverything: true },
+      // Code/pages refresh quickly after a deploy; the big data shards can stay cached longer.
+      cf: { cacheTtl: /\/data\//.test(url.pathname) ? 3600 : 60, cacheEverything: true },
     });
     const headers = new Headers(res.headers);
     const loc = headers.get("Location");
